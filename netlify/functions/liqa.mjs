@@ -11,7 +11,7 @@ const newId = () => { const b = crypto.randomBytes(10); let s = ''; for (const x
 const validId = (v) => typeof v === 'string' && /^[2-9A-HJKMNP-Z]{10}$/.test(v);
 
 function cfg() {
-  const roots = [process.env.LIQA_ROOT, process.cwd() && path.join(process.cwd(), 'site'), process.env.LAMBDA_TASK_ROOT && path.join(process.env.LAMBDA_TASK_ROOT, 'site')].filter(Boolean);
+  const roots = [process.env.LIQA_ROOT, path.join(process.cwd(), 'site'), process.env.LAMBDA_TASK_ROOT && path.join(process.env.LAMBDA_TASK_ROOT, 'site'), path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../site')].filter(Boolean);
   const f = roots.map((r) => path.join(r, 'config.js')).find((p) => fs.existsSync(p));
   const c = { window: {} }; vm.runInNewContext(fs.readFileSync(f, 'utf8'), c, { timeout: 200 }); return c.window.LIQA;
 }
@@ -20,10 +20,18 @@ function berlin(d = new Date()) {
   const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
   const g = (t) => p.find((x) => x.type === t).value; return `${g('year')}-${g('month')}-${g('day')}T${g('hour')}:${g('minute')}`;
 }
+// الرموز: متغيرات البيئة إن وُجدت، وإلا بصمات (scrypt) للرموز التي سُلّمت للمسؤول — الرمز نفسه غير محفوظ هنا
+const HASH = { LIQA_DOOR_PIN: 'feaded583586e49d21481684978e4205:0d0cb3f82be9be9a6b8f0cff71bc4abd19e2ae794d422f49455bb5696a523d07', LIQA_ADMIN_PIN: 'db9eda514910ec9f9fe4303d47766960:a1e11d6ab0cc86c8934dc395a1446930b2960170d8c8199de44d8d243e8a2933' };
 const pinOk = (given, envName) => {
-  const want = process.env[envName]; if (!want || want.length < 6 || typeof given !== 'string') return false;
-  const a = crypto.createHash('sha256').update(given).digest(), b = crypto.createHash('sha256').update(want).digest();
-  return crypto.timingSafeEqual(a, b);
+  if (typeof given !== 'string' || given.length < 6 || given.length > 64) return false;
+  const want = process.env[envName];
+  if (want && want.length >= 6) {
+    const a = crypto.createHash('sha256').update(given).digest(), b = crypto.createHash('sha256').update(want).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+  const [salt, hex] = HASH[envName].split(':');
+  const got = crypto.scryptSync(given.trim().toUpperCase(), salt, 32, { N: 16384 });
+  return crypto.timingSafeEqual(got, Buffer.from(hex, 'hex'));
 };
 const doorOk = (p) => pinOk(p, 'LIQA_DOOR_PIN') || pinOk(p, 'LIQA_ADMIN_PIN');
 const adminOk = (p) => pinOk(p, 'LIQA_ADMIN_PIN');
